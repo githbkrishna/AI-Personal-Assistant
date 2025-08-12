@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Voice to Console Demo</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family:Georgia, 'Times New Roman', Times, serif;
+    }
+    section {
+      width: 100%;
+      margin-top: 50px;
+      padding: 20px;
+      text-align: center;
+    }
+    h1 {
+      margin-bottom: 20px;
+    }
+    button {
+      margin-top: 20px;
+      padding: 10px 20px;
+      font-size: 16px;
+      cursor: pointer;
+      border: none;
+      outline: none;
+      border-radius: 5px;
+      color: white;
+      background-color:dodgerblue ;
+    }
+    select {
+      margin-top: 20px;
+      padding: 10px;
+      font-size: 14px;
+      margin-right: 10px;
+      border-radius: 5px;
+    }
+    p{
+      margin-top: 20px;
+      font-size: 18px;
+      color: #333;
+    }
+  </style>
+</head>
+<body>
+
+  <section>
+    <h1>Select the Language/Model then click to the button</h1>
+    <select id="voiceSelect"></select>
+    <button id="startButton">Start Voice Input</button>
+    <p id="userOutputText"></p>
+    <p id="aiOutputText"></p>
+  </section>
+
+  <script>
+    const startButton = document.getElementById("startButton");
+    const outputText = document.getElementById("outputText");
+    const aiOutputText = document.getElementById("aiOutputText");
+    const voiceSelect = document.getElementById("voiceSelect");
+
+    // Speech Recognition setup
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+      outputText.textContent = "Speech recognition not supported in this browser.";
+    } else {
+      const recognition = new SpeechRecognition();
+      recognition.continuous = false; // listen until user stops speaking
+      recognition.interimResults = false;
+
+      recognition.onresult = async (event) => {
+        const transcript = event.results[0][0].transcript;
+        userOutputText.textContent = "User Speech: " + transcript;
+        console.log("AI:", transcript);
+
+        try {
+          const result = await callGeminiAPI(transcript);
+          const text = result.candidates[0].content.parts[0].text;
+          console.log("Gemini response:", text);
+          aiOutputText.textContent = "AI Speech: " + text;
+
+          speak(text);
+        } catch (error) {
+          console.error("Error calling Gemini API:", error);
+          aiOutputText.textContent = "Error getting AI response. Please try again.";
+        }
+      };
+
+      recognition.onerror = (event) => {
+        if (event.error === "no-speech") {
+          userOutputText.textContent = "No speech detected. Please try again and speak into the microphone.";
+        } else {
+          aiOutputText.textContent = "Speech recognition error: " + event.error;
+        }
+        console.error("Speech recognition error:", event.error);
+      };
+
+      startButton.addEventListener("click", () => {
+        userOutputText.textContent = "Listening...";
+        recognition.start();
+      });
+    }
+
+    // Gemini API call - sends user speech text in contents
+    async function callGeminiAPI(userInput) {
+      const API_KEY = "AIzaSyA9XguOjjfViybJTJ8KR-w75zgdUx3WPGc"; // Use your actual API key here
+
+      const body = {
+        system_instruction: {
+          parts: [
+            {
+              text: "You are an AI friend of my mother who likes my mother. she is very cute and simple. You interact with you in voice and the text that you are given is a transcription of what user has said. you have to reply in short ans that can be converted back to voice and played to the user. add emotions in your text."
+            }
+          ]
+        },
+        contents: [
+          {
+            parts: [{ text: userInput }]
+          }
+        ]
+      };
+
+      const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${API_KEY}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+
+      if (!response.ok) {
+        throw new Error(`API error: ${response.status} ${response.statusText}`);
+      }
+
+      return await response.json();
+    }
+
+    // Speech synthesis setup & voice selection
+    let voices = [];
+    const synth = window.speechSynthesis;
+
+    function populateVoiceList() {
+      voices = synth.getVoices();
+      voiceSelect.innerHTML = "";
+      voices.forEach((voice, i) => {
+        const option = document.createElement("option");
+        option.textContent = `${voice.name} (${voice.lang})`;
+        option.value = i;
+        voiceSelect.appendChild(option);
+        console.log(option);
+        
+      });
+    }
+
+    populateVoiceList();
+    if (typeof synth.onvoiceschanged !== "undefined") {
+      synth.onvoiceschanged = populateVoiceList;
+    }
+
+    // Speak given text using selected voice
+    function speak(text) {
+      if (!text) return;
+
+      if (synth.speaking) {
+        console.warn("SpeechSynthesis is already speaking.");
+        synth.cancel(); // optionally stop existing speech
+      }
+
+      const utterance = new SpeechSynthesisUtterance(text);
+      const selectedVoice = voices[voiceSelect.value];
+      if (selectedVoice) {
+        utterance.voice = selectedVoice;
+      }
+      utterance.onend = () => {
+        console.log("Speech finished.");
+      };
+      utterance.onerror = (e) => {
+        console.error("Speech synthesis error:", e.error);
+      };
+
+      synth.speak(utterance);
+    }
+  </script>
+</body>
+</html>
